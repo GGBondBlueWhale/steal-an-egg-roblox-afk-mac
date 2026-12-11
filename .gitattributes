@@ -1,0 +1,3 @@
+# Keep Unix line endings so the script runs on macOS even if edited on Windows
+*.command text eol=lf
+*.md      text eol=lf
