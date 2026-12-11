@@ -21,7 +21,7 @@
 #  Requires only built-in macOS tools. Terminal needs Accessibility permission.
 # =============================================================================
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 AUTHOR="GGBondBlueWhale"
 REPO="github.com/GGBondBlueWhale"
 REPO_FULL="github.com/GGBondBlueWhale/steal-an-egg-roblox-afk-mac"
@@ -75,7 +75,7 @@ update_limit() { LIMIT_SEC=${ROBLOX_IDLE_LIMIT:-$(( LIMIT_MIN * 60 ))}; }
 
 valid_lang() { case " auto $LANG_CODES " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac; }
 
-# The Mac's first language. Languages without a translation fall back to 简体中文.
+# The Mac's first language. Languages without a translation fall back to English.
 detect_lang() {
   local first
   first=$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2p' | tr -d ' ",')
@@ -84,7 +84,8 @@ detect_lang() {
     zh-Hant*|zh-TW*|zh-HK*|zh-MO*|yue*) echo zh-Hant ;;
     es*) echo es ;; pt*) echo pt ;; fr*) echo fr ;; de*) echo de ;;
     ru*) echo ru ;; ja*) echo ja ;; ko*) echo ko ;; id*) echo id ;;
-    *) echo zh ;;
+    zh*) echo zh ;;
+    *) echo en ;;
   esac
 }
 

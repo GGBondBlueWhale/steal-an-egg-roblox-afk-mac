@@ -67,7 +67,7 @@ Nothing in it is tied to one game. It reads the game's name from Roblox's own lo
 
 ## Other languages
 
-The panel and its help come in all of these. It follows your Mac's language; press `L` to choose another.
+The panel and its help come in all of these. It follows your Mac's language (English if yours isn't listed); press `L` to choose another.
 
 <details><summary>繁體中文</summary>
 
