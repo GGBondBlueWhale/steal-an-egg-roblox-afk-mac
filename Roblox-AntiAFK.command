@@ -21,7 +21,7 @@
 #  Requires only built-in macOS tools. Terminal needs Accessibility permission.
 # =============================================================================
 
-VERSION="1.1.1"
+VERSION="1.2.0"
 AUTHOR="GGBondBlueWhale"
 REPO="github.com/GGBondBlueWhale"
 REPO_FULL="github.com/GGBondBlueWhale/steal-an-egg-roblox-afk-mac"
@@ -44,7 +44,8 @@ export LC_CTYPE=en_US.UTF-8
 #  Settings
 # ----------------------------------------------------------------------------
 LIMIT_MIN=15      # about how many idle minutes before a key press (5/10/15/18)
-HUMANIZE=1        # human-like: random timing, number and length of taps
+HUMANIZE=1        # human-like: random timing, size and speed of every move
+CAM_PCT=80        # how often (%) a move is a camera turn rather than quick ← → taps
 KEEP_AWAKE=1      # keep the Mac and display awake while running
 NOTIFY=1          # macOS notification when Roblox disconnects
 SHOW_NAME=1       # look up the game's name on roblox.com
@@ -60,6 +61,7 @@ load_settings() {
     case "$k" in
       LIMIT_MIN) case "$v" in 5|10|15|18) LIMIT_MIN=$v ;; esac ;;
       HUMANIZE|KEEP_AWAKE|NOTIFY|SHOW_NAME) case "$v" in 0|1) printf -v "$k" '%s' "$v" ;; esac ;;
+      CAM_PCT) case "$v" in 0|10|20|30|40|50|60|70|80|90|100) CAM_PCT=$v ;; esac ;;
       LANGUAGE) valid_lang "$v" && LANGUAGE=$v ;;
     esac
   done < "$CONF_FILE"
@@ -67,8 +69,8 @@ load_settings() {
 
 save_settings() {
   mkdir -p "$CONF_DIR"
-  printf 'LIMIT_MIN=%s\nHUMANIZE=%s\nKEEP_AWAKE=%s\nNOTIFY=%s\nSHOW_NAME=%s\nLANGUAGE=%s\n' \
-    "$LIMIT_MIN" "$HUMANIZE" "$KEEP_AWAKE" "$NOTIFY" "$SHOW_NAME" "$LANGUAGE" > "$CONF_FILE"
+  printf 'LIMIT_MIN=%s\nHUMANIZE=%s\nCAM_PCT=%s\nKEEP_AWAKE=%s\nNOTIFY=%s\nSHOW_NAME=%s\nLANGUAGE=%s\n' \
+    "$LIMIT_MIN" "$HUMANIZE" "$CAM_PCT" "$KEEP_AWAKE" "$NOTIFY" "$SHOW_NAME" "$LANGUAGE" > "$CONF_FILE"
 }
 
 update_limit() { LIMIT_SEC=${ROBLOX_IDLE_LIMIT:-$(( LIMIT_MIN * 60 ))}; }
@@ -113,8 +115,8 @@ apply_lang() {
   # Line up the labels whatever their length
   max_width S_LBL_APP S_LBL_GAME S_LBL_STATUS S_LBL_IDLE S_LBL_NEXT S_LBL_PRESS S_LBL_RUN S_LBL_AWAKE
   pad_vars "$MW" S_LBL_APP S_LBL_GAME S_LBL_STATUS S_LBL_IDLE S_LBL_NEXT S_LBL_PRESS S_LBL_RUN S_LBL_AWAKE
-  max_width S_SET_1 S_SET_2 S_SET_3 S_SET_4 S_SET_5 S_SET_6
-  pad_vars "$MW" S_SET_1 S_SET_2 S_SET_3 S_SET_4 S_SET_5 S_SET_6
+  max_width S_SET_1 S_SET_2 S_SET_MIX S_SET_3 S_SET_4 S_SET_5 S_SET_6
+  pad_vars "$MW" S_SET_1 S_SET_2 S_SET_MIX S_SET_3 S_SET_4 S_SET_5 S_SET_6
   dwidth "$S_TITLE"; TITLE_W=$DW
 }
 
@@ -162,11 +164,17 @@ lang_en() {
   S_K_PAGE="Page"; S_K_MOVE="Move"; S_K_PICK="Choose"
   S_SET_TITLE="Settings"; S_SET_HINT="Press a number to change · saved automatically"
   S_SET_1="Press a key after idle"; S_SET_1_HINT="(5/10/15/18 min · Roblox kicks at 20)"
-  S_SET_2="Human-like"; S_SET_2_HINT="(random %s–%s min; number and length of taps too)"
-  S_SET_2_OFF="(always exactly %s min, → ←)"
+  S_SET_2="Human-like"; S_SET_2_HINT="(random %s–%s min; turns and taps vary too)"
+  S_SET_2_OFF="(always exactly %s min, no randomness)"
   S_SET_3="Keep Mac awake"; S_SET_4="Alert on disconnect"
   S_SET_5="Show game name"; S_SET_5_HINT="(looks it up on roblox.com)"
-  S_SET_6="Language"; S_SET_6_HINT="(press 6 or L to choose)"; S_LANG_AUTO="System (%s)"
+  S_SET_6="Language"; S_SET_6_HINT="(press 7 or L to choose)"; S_LANG_AUTO="System (%s)"
+  S_SET_MIX="Motion"; S_SET_MIX_HINT="(3 to cycle · ← → by 10%)"
+  S_MIX_FMT="camera turns %s%% · taps %s%%"; S_MIX_CAM="camera turns only"; S_MIX_TAP="← → taps only"
+  S_PRESS_KIND="(camera %s · taps %s)"; S_ST_CAM="Turning the camera…"; S_ST_TAP="Tapping ← →…"
+  S_L_SWEEP="No input for %s — turned the camera %s"
+  S_L_TEST_CAM="Test: turned the camera %s — check Roblox"
+  S_L_EARLY="Roblox was already in the background — moved once now to be safe %s"
   S_MIN_FMT="%s min"; S_SET_FILE="Settings are saved in: "
   S_LANG_TITLE="Language"; S_LANG_HINT="↑ ↓ to move · Return to choose"
   S_HELP_FMT="Help  %s/3  ·  %s"
@@ -184,7 +192,7 @@ lang_en() {
 
 lang_zh() {
   S_TITLE="ROBLOX 防挂机  ·  Anti-AFK for macOS"
-  S_SUB="挂机不被踢 · 后台也能用 · 不切换窗口 · 仿真按键"
+  S_SUB="挂机不被踢 · 后台也能用 · 不切换窗口 · 仿真转视角"
   S_SEC_ROBLOX="Roblox 状态"; S_SEC_GUARD="挂机保护"; S_SEC_LOG="最近记录"
   S_LBL_APP="程序"; S_LBL_GAME="游戏"; S_LBL_STATUS="状态"; S_LBL_IDLE="空闲"
   S_LBL_NEXT="下次按键"; S_LBL_PRESS="已按键"; S_LBL_RUN="已运行"; S_LBL_AWAKE="防睡眠"
@@ -222,11 +230,17 @@ lang_zh() {
   S_K_PAGE="翻页"; S_K_MOVE="选择"; S_K_PICK="确认"
   S_SET_TITLE="设置"; S_SET_HINT="按数字键修改，自动保存"
   S_SET_1="多久没操作就自动按键"; S_SET_1_HINT="（5/10/15/18 循环 · 20 分钟会被踢）"
-  S_SET_2="仿真操作"; S_SET_2_HINT="（%s–%s 分钟随机，次数和力度也随机）"
-  S_SET_2_OFF="（固定 %s 分钟按一次 → ←）"
+  S_SET_2="仿真操作"; S_SET_2_HINT="（%s–%s 分钟随机，转动和按键也随机）"
+  S_SET_2_OFF="（固定 %s 分钟一次，不随机）"
   S_SET_3="防止电脑睡眠和熄屏"; S_SET_4="掉线时弹通知提醒"
   S_SET_5="显示游戏名称"; S_SET_5_HINT="（联网向 Roblox 官网查询）"
-  S_SET_6="语言 / Language"; S_SET_6_HINT="（按 6 或 L 选择）"; S_LANG_AUTO="跟随系统（%s）"
+  S_SET_6="语言 / Language"; S_SET_6_HINT="（按 7 或 L 选择）"; S_LANG_AUTO="跟随系统（%s）"
+  S_SET_MIX="动作方式"; S_SET_MIX_HINT="（按 3 切换 · ← → 每次调 10%）"
+  S_MIX_FMT="转视角 %s%% · 轻按 %s%%"; S_MIX_CAM="只转视角"; S_MIX_TAP="只轻按 ← →"
+  S_PRESS_KIND="（转视角 %s · 轻按 %s）"; S_ST_CAM="正在转动视角…"; S_ST_TAP="正在轻按 ← →…"
+  S_L_SWEEP="Roblox %s 没收到操作，已转动视角 %s"
+  S_L_TEST_CAM="测试：已转动视角 %s，切到 Roblox 看看"
+  S_L_EARLY="Roblox 已在后台，不知道空闲了多久，先操作一次以防万一 %s"
   S_MIN_FMT="%s 分钟"; S_SET_FILE="设置保存在："
   S_LANG_TITLE="语言 / Language"; S_LANG_HINT="上下方向键选择，回车确认"
   S_HELP_FMT="说明书  %s/3  ·  %s"
@@ -244,7 +258,7 @@ lang_zh() {
 
 lang_zh_hant() {
   S_TITLE="ROBLOX 防掛機  ·  Anti-AFK for macOS"
-  S_SUB="掛機不被踢 · 背景也能用 · 不切換視窗 · 模擬真人按鍵"
+  S_SUB="掛機不被踢 · 背景也能用 · 不切換視窗 · 模擬真人轉視角"
   S_SEC_ROBLOX="Roblox 狀態"; S_SEC_GUARD="掛機保護"; S_SEC_LOG="最近紀錄"
   S_LBL_APP="程式"; S_LBL_GAME="遊戲"; S_LBL_STATUS="狀態"; S_LBL_IDLE="閒置"
   S_LBL_NEXT="下次按鍵"; S_LBL_PRESS="已按鍵"; S_LBL_RUN="已執行"; S_LBL_AWAKE="防睡眠"
@@ -282,11 +296,17 @@ lang_zh_hant() {
   S_K_PAGE="翻頁"; S_K_MOVE="選擇"; S_K_PICK="確認"
   S_SET_TITLE="設定"; S_SET_HINT="按數字鍵修改，自動儲存"
   S_SET_1="多久沒操作就自動按鍵"; S_SET_1_HINT="（5/10/15/18 循環 · 20 分鐘會被踢）"
-  S_SET_2="模擬真人操作"; S_SET_2_HINT="（%s–%s 分鐘隨機，次數和力度也隨機）"
-  S_SET_2_OFF="（固定每 %s 分鐘按一次 → ←）"
+  S_SET_2="模擬真人操作"; S_SET_2_HINT="（%s–%s 分鐘隨機，轉動和按鍵也隨機）"
+  S_SET_2_OFF="（固定每 %s 分鐘一次，不隨機）"
   S_SET_3="防止電腦睡眠和關閉螢幕"; S_SET_4="斷線時跳出通知"
   S_SET_5="顯示遊戲名稱"; S_SET_5_HINT="（連網向 Roblox 官網查詢）"
-  S_SET_6="語言 / Language"; S_SET_6_HINT="（按 6 或 L 選擇）"; S_LANG_AUTO="跟隨系統（%s）"
+  S_SET_6="語言 / Language"; S_SET_6_HINT="（按 7 或 L 選擇）"; S_LANG_AUTO="跟隨系統（%s）"
+  S_SET_MIX="動作方式"; S_SET_MIX_HINT="（按 3 切換 · ← → 每次調 10%）"
+  S_MIX_FMT="轉視角 %s%% · 輕按 %s%%"; S_MIX_CAM="只轉視角"; S_MIX_TAP="只輕按 ← →"
+  S_PRESS_KIND="（轉視角 %s · 輕按 %s）"; S_ST_CAM="正在轉動視角…"; S_ST_TAP="正在輕按 ← →…"
+  S_L_SWEEP="Roblox %s 沒收到操作，已轉動視角 %s"
+  S_L_TEST_CAM="測試：已轉動視角 %s，切到 Roblox 看看"
+  S_L_EARLY="Roblox 已在背景，不知道閒置了多久，先操作一次以防萬一 %s"
   S_MIN_FMT="%s 分鐘"; S_SET_FILE="設定儲存在："
   S_LANG_TITLE="語言 / Language"; S_LANG_HINT="上下方向鍵選擇，Return 確認"
   S_HELP_FMT="說明書  %s/3  ·  %s"
@@ -342,11 +362,17 @@ lang_es() {
   S_K_PAGE="Página"; S_K_MOVE="Mover"; S_K_PICK="Elegir"
   S_SET_TITLE="Ajustes"; S_SET_HINT="Pulsa un número para cambiar · se guarda solo"
   S_SET_1="Pulsar tras inactividad de"; S_SET_1_HINT="(5/10/15/18 min · Roblox expulsa a los 20)"
-  S_SET_2="Modo humano"; S_SET_2_HINT="(al azar %s–%s min; toques también)"
-  S_SET_2_OFF="(siempre %s min exactos, → ←)"
+  S_SET_2="Modo humano"; S_SET_2_HINT="(al azar %s–%s min; los gestos también)"
+  S_SET_2_OFF="(siempre %s min exactos, sin azar)"
   S_SET_3="Mantener el Mac despierto"; S_SET_4="Avisar si se desconecta"
   S_SET_5="Mostrar nombre del juego"; S_SET_5_HINT="(lo consulta en roblox.com)"
-  S_SET_6="Idioma / Language"; S_SET_6_HINT="(pulsa 6 o L para elegir)"; S_LANG_AUTO="Sistema (%s)"
+  S_SET_6="Idioma / Language"; S_SET_6_HINT="(pulsa 7 o L para elegir)"; S_LANG_AUTO="Sistema (%s)"
+  S_SET_MIX="Movimiento"; S_SET_MIX_HINT="(3 cambia · ← → de 10 en 10%)"
+  S_MIX_FMT="cámara %s%% · toques %s%%"; S_MIX_CAM="solo girar la cámara"; S_MIX_TAP="solo toques ← →"
+  S_PRESS_KIND="(cámara %s · toques %s)"; S_ST_CAM="Girando la cámara…"; S_ST_TAP="Pulsando ← →…"
+  S_L_SWEEP="Sin actividad durante %s — giré la cámara %s"
+  S_L_TEST_CAM="Prueba: giré la cámara %s — mira Roblox"
+  S_L_EARLY="Roblox ya estaba en segundo plano — moví una vez por si acaso %s"
   S_MIN_FMT="%s min"; S_SET_FILE="Los ajustes se guardan en: "
   S_LANG_TITLE="Idioma / Language"; S_LANG_HINT="↑ ↓ para moverte · Intro para elegir"
   S_HELP_FMT="Ayuda  %s/3  ·  %s"
@@ -402,11 +428,17 @@ lang_pt() {
   S_K_PAGE="Página"; S_K_MOVE="Mover"; S_K_PICK="Escolher"
   S_SET_TITLE="Ajustes"; S_SET_HINT="Aperte um número para mudar · salvo automaticamente"
   S_SET_1="Apertar após inatividade de"; S_SET_1_HINT="(5/10/15/18 min · o Roblox expulsa aos 20)"
-  S_SET_2="Modo humano"; S_SET_2_HINT="(aleatório %s–%s min; toques também)"
-  S_SET_2_OFF="(sempre exatamente %s min, → ←)"
+  S_SET_2="Modo humano"; S_SET_2_HINT="(aleatório %s–%s min; os gestos também)"
+  S_SET_2_OFF="(sempre %s min exatos, sem acaso)"
   S_SET_3="Manter o Mac acordado"; S_SET_4="Avisar ao desconectar"
   S_SET_5="Mostrar nome do jogo"; S_SET_5_HINT="(consulta no roblox.com)"
-  S_SET_6="Idioma / Language"; S_SET_6_HINT="(aperte 6 ou L para escolher)"; S_LANG_AUTO="Sistema (%s)"
+  S_SET_6="Idioma / Language"; S_SET_6_HINT="(aperte 7 ou L para escolher)"; S_LANG_AUTO="Sistema (%s)"
+  S_SET_MIX="Movimento"; S_SET_MIX_HINT="(3 troca · ← → de 10 em 10%)"
+  S_MIX_FMT="câmera %s%% · toques %s%%"; S_MIX_CAM="só girar a câmera"; S_MIX_TAP="só toques ← →"
+  S_PRESS_KIND="(câmera %s · toques %s)"; S_ST_CAM="Girando a câmera…"; S_ST_TAP="Apertando ← →…"
+  S_L_SWEEP="Sem atividade por %s — girei a câmera %s"
+  S_L_TEST_CAM="Teste: girei a câmera %s — veja o Roblox"
+  S_L_EARLY="O Roblox já estava em segundo plano — mexi uma vez por garantia %s"
   S_MIN_FMT="%s min"; S_SET_FILE="Ajustes salvos em: "
   S_LANG_TITLE="Idioma / Language"; S_LANG_HINT="↑ ↓ para mover · Enter para escolher"
   S_HELP_FMT="Ajuda  %s/3  ·  %s"
@@ -462,11 +494,17 @@ lang_fr() {
   S_K_PAGE="Page"; S_K_MOVE="Déplacer"; S_K_PICK="Choisir"
   S_SET_TITLE="Réglages"; S_SET_HINT="Appuyez sur un chiffre pour changer · enregistré tout seul"
   S_SET_1="Appui après inactivité de"; S_SET_1_HINT="(5/10/15/18 min · Roblox expulse à 20)"
-  S_SET_2="Mode humain"; S_SET_2_HINT="(au hasard %s–%s min ; appuis aussi)"
-  S_SET_2_OFF="(toujours %s min pile, → ←)"
+  S_SET_2="Mode humain"; S_SET_2_HINT="(au hasard %s–%s min ; gestes aussi)"
+  S_SET_2_OFF="(toujours %s min pile, sans hasard)"
   S_SET_3="Empêcher la veille du Mac"; S_SET_4="Alerte en cas de déconnexion"
   S_SET_5="Afficher le nom du jeu"; S_SET_5_HINT="(recherché sur roblox.com)"
-  S_SET_6="Langue / Language"; S_SET_6_HINT="(6 ou L pour choisir)"; S_LANG_AUTO="Système (%s)"
+  S_SET_6="Langue / Language"; S_SET_6_HINT="(7 ou L pour choisir)"; S_LANG_AUTO="Système (%s)"
+  S_SET_MIX="Mouvement"; S_SET_MIX_HINT="(3 ou ← → pour changer)"
+  S_MIX_FMT="caméra %s %% · appuis %s %%"; S_MIX_CAM="caméra seulement"; S_MIX_TAP="appuis ← → seulement"
+  S_PRESS_KIND="(caméra %s · appuis %s)"; S_ST_CAM="Rotation de la caméra…"; S_ST_TAP="Appuis ← →…"
+  S_L_SWEEP="Aucune action depuis %s — caméra tournée %s"
+  S_L_TEST_CAM="Test : caméra tournée %s — regardez Roblox"
+  S_L_EARLY="Roblox déjà en arrière-plan : un mouvement par sécurité %s"
   S_MIN_FMT="%s min"; S_SET_FILE="Réglages enregistrés dans : "
   S_LANG_TITLE="Langue / Language"; S_LANG_HINT="↑ ↓ pour se déplacer · Entrée pour choisir"
   S_HELP_FMT="Aide  %s/3  ·  %s"
@@ -522,11 +560,17 @@ lang_de() {
   S_K_PAGE="Seite"; S_K_MOVE="Bewegen"; S_K_PICK="Auswählen"
   S_SET_TITLE="Einstellungen"; S_SET_HINT="Zahl drücken zum Ändern · wird automatisch gespeichert"
   S_SET_1="Drücken nach Inaktivität"; S_SET_1_HINT="(5/10/15/18 min · Roblox kickt nach 20)"
-  S_SET_2="Menschlicher Modus"; S_SET_2_HINT="(zufällig %s–%s min; Anzahl/Dauer auch)"
-  S_SET_2_OFF="(immer genau %s min, → ←)"
+  S_SET_2="Menschlicher Modus"; S_SET_2_HINT="(zufällig %s–%s min; Drehen/Tippen auch)"
+  S_SET_2_OFF="(immer genau %s min, ohne Zufall)"
   S_SET_3="Mac wach halten"; S_SET_4="Hinweis bei Verbindungsabbruch"
   S_SET_5="Spielname anzeigen"; S_SET_5_HINT="(fragt roblox.com ab)"
-  S_SET_6="Sprache / Language"; S_SET_6_HINT="(6 oder L zum Auswählen)"; S_LANG_AUTO="System (%s)"
+  S_SET_6="Sprache / Language"; S_SET_6_HINT="(7 oder L zum Auswählen)"; S_LANG_AUTO="System (%s)"
+  S_SET_MIX="Bewegung"; S_SET_MIX_HINT="(3 oder ← → ändern)"
+  S_MIX_FMT="Kamera %s %% · Tippen %s %%"; S_MIX_CAM="nur Kamera drehen"; S_MIX_TAP="nur ← → tippen"
+  S_PRESS_KIND="(Kamera %s · Tippen %s)"; S_ST_CAM="Kamera dreht sich…"; S_ST_TAP="Tippe ← →…"
+  S_L_SWEEP="%s keine Eingabe — Kamera gedreht %s"
+  S_L_TEST_CAM="Test: Kamera gedreht %s — schau in Roblox"
+  S_L_EARLY="Roblox lief schon im Hintergrund — zur Sicherheit einmal bewegt %s"
   S_MIN_FMT="%s min"; S_SET_FILE="Einstellungen gespeichert in: "
   S_LANG_TITLE="Sprache / Language"; S_LANG_HINT="↑ ↓ zum Bewegen · Return zum Auswählen"
   S_HELP_FMT="Hilfe  %s/3  ·  %s"
@@ -582,11 +626,17 @@ lang_ru() {
   S_K_PAGE="Страница"; S_K_MOVE="Выбор"; S_K_PICK="Подтвердить"
   S_SET_TITLE="Настройки"; S_SET_HINT="Нажмите цифру, чтобы изменить · сохраняется само"
   S_SET_1="Нажимать после простоя"; S_SET_1_HINT="(5/10/15/18 мин · Roblox выгоняет через 20)"
-  S_SET_2="Как человек"; S_SET_2_HINT="(случайно %s–%s мин; число и длина нажатий тоже)"
-  S_SET_2_OFF="(всегда ровно %s мин, → ←)"
+  S_SET_2="Как человек"; S_SET_2_HINT="(случайно %s–%s мин; повороты и нажатия тоже)"
+  S_SET_2_OFF="(всегда ровно %s мин, без случайностей)"
   S_SET_3="Не давать Mac уснуть"; S_SET_4="Уведомлять об отключении"
   S_SET_5="Показывать название игры"; S_SET_5_HINT="(запрос на roblox.com)"
-  S_SET_6="Язык / Language"; S_SET_6_HINT="(6 или L — выбрать)"; S_LANG_AUTO="Системный (%s)"
+  S_SET_6="Язык / Language"; S_SET_6_HINT="(7 или L — выбрать)"; S_LANG_AUTO="Системный (%s)"
+  S_SET_MIX="Действие"; S_SET_MIX_HINT="(3 — сменить · ← → шаг 10%)"
+  S_MIX_FMT="камера %s%% · нажатия %s%%"; S_MIX_CAM="только поворот камеры"; S_MIX_TAP="только нажатия ← →"
+  S_PRESS_KIND="(камера %s · нажатия %s)"; S_ST_CAM="Поворачиваю камеру…"; S_ST_TAP="Нажимаю ← →…"
+  S_L_SWEEP="Нет действий %s — камера повёрнута %s"
+  S_L_TEST_CAM="Тест: камера повёрнута %s — проверьте Roblox"
+  S_L_EARLY="Roblox уже был в фоне — на всякий случай сразу одно действие %s"
   S_MIN_FMT="%s мин"; S_SET_FILE="Настройки хранятся в: "
   S_LANG_TITLE="Язык / Language"; S_LANG_HINT="↑ ↓ — выбор · Return — подтвердить"
   S_HELP_FMT="Справка  %s/3  ·  %s"
@@ -642,11 +692,17 @@ lang_ja() {
   S_K_PAGE="ページ"; S_K_MOVE="移動"; S_K_PICK="決定"
   S_SET_TITLE="設定"; S_SET_HINT="数字キーで変更 · 自動で保存されます"
   S_SET_1="キーを送るまでの放置時間"; S_SET_1_HINT="（5/10/15/18 分 · 20 分でキック）"
-  S_SET_2="人間らしい操作"; S_SET_2_HINT="（%s–%s 分でランダム、回数と長さもランダム）"
-  S_SET_2_OFF="（常にちょうど %s 分で → ←）"
+  S_SET_2="人間らしい操作"; S_SET_2_HINT="（%s–%s 分でランダム、回し方とキーもランダム）"
+  S_SET_2_OFF="（常にちょうど %s 分、ランダムなし）"
   S_SET_3="Mac をスリープさせない"; S_SET_4="切断時に通知する"
   S_SET_5="ゲーム名を表示"; S_SET_5_HINT="（roblox.com で調べます）"
-  S_SET_6="言語 / Language"; S_SET_6_HINT="（6 か L で選択）"; S_LANG_AUTO="システムに合わせる（%s）"
+  S_SET_6="言語 / Language"; S_SET_6_HINT="（7 か L で選択）"; S_LANG_AUTO="システムに合わせる（%s）"
+  S_SET_MIX="動作"; S_SET_MIX_HINT="（3 で切替 · ← → で 10% ずつ）"
+  S_MIX_FMT="視点 %s%% · キー %s%%"; S_MIX_CAM="視点を回すだけ"; S_MIX_TAP="← → キーだけ"
+  S_PRESS_KIND="（視点 %s · キー %s）"; S_ST_CAM="視点を回しています…"; S_ST_TAP="← → を押しています…"
+  S_L_SWEEP="%s 操作なし — 視点を回転 %s"
+  S_L_TEST_CAM="テスト：視点を回転 %s — Roblox を確認"
+  S_L_EARLY="Roblox は既に背面にあったため、念のためすぐ 1 回動かしました %s"
   S_MIN_FMT="%s 分"; S_SET_FILE="設定の保存先："
   S_LANG_TITLE="言語 / Language"; S_LANG_HINT="↑ ↓ で移動 · Return で決定"
   S_HELP_FMT="ヘルプ  %s/3  ·  %s"
@@ -702,11 +758,17 @@ lang_ko() {
   S_K_PAGE="페이지"; S_K_MOVE="이동"; S_K_PICK="선택"
   S_SET_TITLE="설정"; S_SET_HINT="숫자 키로 변경 · 자동 저장"
   S_SET_1="자동 입력까지 대기 시간"; S_SET_1_HINT="(5/10/15/18분 · 20분이면 강퇴)"
-  S_SET_2="사람처럼 입력"; S_SET_2_HINT="(%s–%s분 사이 무작위, 횟수와 길이도 무작위)"
-  S_SET_2_OFF="(항상 정확히 %s분, → ←)"
+  S_SET_2="사람처럼 입력"; S_SET_2_HINT="(%s–%s분 사이 무작위, 회전과 키 입력도 무작위)"
+  S_SET_2_OFF="(항상 정확히 %s분, 무작위 없음)"
   S_SET_3="Mac 잠자기 방지"; S_SET_4="연결 끊김 알림"
   S_SET_5="게임 이름 표시"; S_SET_5_HINT="(roblox.com에서 조회)"
-  S_SET_6="언어 / Language"; S_SET_6_HINT="(6 또는 L로 선택)"; S_LANG_AUTO="시스템 설정 (%s)"
+  S_SET_6="언어 / Language"; S_SET_6_HINT="(7 또는 L로 선택)"; S_LANG_AUTO="시스템 설정 (%s)"
+  S_SET_MIX="동작 방식"; S_SET_MIX_HINT="(3으로 변경 · ← → 10%씩)"
+  S_MIX_FMT="시점 회전 %s%% · 키 %s%%"; S_MIX_CAM="시점 회전만"; S_MIX_TAP="← → 키만"
+  S_PRESS_KIND="(시점 %s · 키 %s)"; S_ST_CAM="시점을 돌리는 중…"; S_ST_TAP="← → 누르는 중…"
+  S_L_SWEEP="%s 동안 입력 없음 — 시점 회전 %s"
+  S_L_TEST_CAM="테스트: 시점 회전 %s — Roblox를 확인하세요"
+  S_L_EARLY="Roblox가 이미 뒤에 있어서 혹시 몰라 바로 한 번 움직였습니다 %s"
   S_MIN_FMT="%s분"; S_SET_FILE="설정 저장 위치: "
   S_LANG_TITLE="언어 / Language"; S_LANG_HINT="↑ ↓ 이동 · Return 선택"
   S_HELP_FMT="도움말  %s/3  ·  %s"
@@ -762,11 +824,17 @@ lang_id() {
   S_K_PAGE="Halaman"; S_K_MOVE="Pindah"; S_K_PICK="Pilih"
   S_SET_TITLE="Pengaturan"; S_SET_HINT="Tekan angka untuk mengubah · tersimpan otomatis"
   S_SET_1="Tekan tombol setelah diam"; S_SET_1_HINT="(5/10/15/18 mnt · Roblox mengeluarkan di 20)"
-  S_SET_2="Mode manusia"; S_SET_2_HINT="(acak %s–%s mnt; jumlah dan lama tekan juga)"
-  S_SET_2_OFF="(selalu tepat %s mnt, → ←)"
+  S_SET_2="Mode manusia"; S_SET_2_HINT="(acak %s–%s mnt; putaran dan tekanan juga)"
+  S_SET_2_OFF="(selalu tepat %s mnt, tanpa acak)"
   S_SET_3="Jaga Mac tetap menyala"; S_SET_4="Notifikasi saat terputus"
   S_SET_5="Tampilkan nama game"; S_SET_5_HINT="(dicek di roblox.com)"
-  S_SET_6="Bahasa / Language"; S_SET_6_HINT="(tekan 6 atau L untuk memilih)"; S_LANG_AUTO="Sistem (%s)"
+  S_SET_6="Bahasa / Language"; S_SET_6_HINT="(tekan 7 atau L untuk memilih)"; S_LANG_AUTO="Sistem (%s)"
+  S_SET_MIX="Gerakan"; S_SET_MIX_HINT="(3 untuk ganti · ← → per 10%)"
+  S_MIX_FMT="putar kamera %s%% · tekan %s%%"; S_MIX_CAM="hanya putar kamera"; S_MIX_TAP="hanya tekan ← →"
+  S_PRESS_KIND="(kamera %s · tekan %s)"; S_ST_CAM="Memutar kamera…"; S_ST_TAP="Menekan ← →…"
+  S_L_SWEEP="Tidak ada input %s — kamera diputar %s"
+  S_L_TEST_CAM="Tes: kamera diputar %s — cek Roblox"
+  S_L_EARLY="Roblox sudah di latar belakang — digerakkan sekali agar aman %s"
   S_MIN_FMT="%s mnt"; S_SET_FILE="Pengaturan disimpan di: "
   S_LANG_TITLE="Bahasa / Language"; S_LANG_HINT="↑ ↓ untuk pindah · Enter untuk memilih"
   S_HELP_FMT="Bantuan  %s/3  ·  %s"
@@ -799,10 +867,11 @@ help_en() {
       echo "${BOLD}What it does${C0}"
       echo "· Roblox kicks you after 20 minutes without keyboard or mouse input."
       echo "· When Roblox has had no input for about 15 minutes (see Settings),"
-      echo "  this taps ← → for Roblox: the camera nudges and turns back. Your"
-      echo "  character doesn't walk, so it stays where it is."
-      echo "· Human-like mode: the wait, the number of taps and how long each"
-      echo "  one is held change every time, always well under 20 minutes."
+      echo "  this turns Roblox's camera to one side and back, or taps ← → a"
+      echo "  few times. Your character doesn't walk, so it stays where it is."
+      echo "· Motion (Settings): camera turns, taps, or a mix. Default: 80% turns."
+      echo "· Human-like mode: the wait, how far and how fast the camera turns,"
+      echo "  and the taps change every time, always well under 20 minutes."
       echo "· Keys go straight to the Roblox app: no window or desktop switching."
       echo "  Typing or watching videos in other apps is not affected."
       echo "· While you are playing it stays out of the way."
@@ -828,7 +897,7 @@ help_en() {
       echo "· Idle         How long Roblox has had no input. Full bar = key press."
       echo "· Next press   Time until the next automatic press. In human-like"
       echo "               mode it varies a little every time."
-      echo "· Presses      How many times it pressed for you."
+      echo "· Presses      How many times it acted for you: camera turns · taps."
       echo "· Running for  How long this window has been running, and your record."
       echo ""
       echo "${BOLD}Keys${C0}"
@@ -842,6 +911,8 @@ help_en() {
       echo "  Accessibility > turn on Terminal."
       echo "· Disconnected? The Game line shows why. Rejoin the game and this"
       echo "  tool carries on by itself. Turn on alerts to get a notification."
+      echo "· Why not the mouse? Roblox ignores mouse input from the background,"
+      echo "  so camera turns use Roblox's own camera keys ← →."
       echo "· Can Roblox be minimized? Not tested. Use another desktop instead."
       echo "· Can I get banned? It only simulates key presses, but some games"
       echo "  forbid AFK tools. Use at your own risk."
@@ -861,9 +932,10 @@ help_zh() {
       echo "${BOLD}它是做什么的${C0}"
       echo "· Roblox 连续 20 分钟没收到键盘鼠标操作，就会把你踢出游戏。"
       echo "· 本工具在 Roblox 大约 15 分钟（可在设置里改）没收到操作时，"
-      echo "  直接给 Roblox 轻按 ← →：视角轻轻动一下又转回来，"
+      echo "  直接帮 Roblox 转动视角（转向一边再转回来），或轻按几下 ← →。"
       echo "  人物不会走动，所以会留在原地。"
-      echo "· 仿真操作：每次的等待时间、按键次数和按住时长都随机，"
+      echo "· 动作方式（设置里）：只转视角、只轻按，或按比例混合，默认转视角 80%。"
+      echo "· 仿真操作：等待时间、视角转多远多快、按键次数和时长每次都随机，"
       echo "  更像真人，但始终远低于 20 分钟。"
       echo "· 按键直接发给 Roblox 程序：不切换窗口、不切换桌面，"
       echo "  你在别的程序里打字、看视频都不受影响。"
@@ -888,7 +960,7 @@ help_zh() {
       echo "· ${RED}●${C0} 红色   掉线了或没有权限，需要你处理。"
       echo "· 空闲     Roblox 多久没收到操作了，进度条满了就自动按一下。"
       echo "· 下次按键 离下一次自动按键还有多久；仿真模式下每次略有不同。"
-      echo "· 已按键   一共帮你按了几次。"
+      echo "· 已按键   一共帮你操作了几次（括号里是转视角和轻按各几次）。"
       echo "· 已运行   这个窗口连续运行了多久，以及你的最长纪录。"
       echo ""
       echo "${BOLD}快捷键${C0}"
@@ -901,6 +973,8 @@ help_zh() {
       echo "· 提示没有权限？系统设置 > 隐私与安全性 > 辅助功能 > 打开「终端」。"
       echo "· 掉线了怎么办？看「游戏」一栏的原因，重新进入游戏就行，"
       echo "  本工具会自动继续。打开「掉线提醒」后会弹出通知。"
+      echo "· 为什么不用鼠标转视角？Roblox 在后台时不接收鼠标操作，"
+      echo "  所以转视角用的是 Roblox 自带的视角键 ← →。"
       echo "· Roblox 能最小化吗？没测试过，建议放到另一个桌面代替最小化。"
       echo "· 会被封号吗？只是模拟按键，但有的游戏规定不许挂机，风险自负。"
       echo "· 退出后会留下什么？不会留下后台程序，电脑恢复正常睡眠。"
@@ -919,9 +993,10 @@ help_zh_hant() {
       echo "${BOLD}它是做什麼的${C0}"
       echo "· Roblox 連續 20 分鐘沒收到鍵盤滑鼠操作，就會把你踢出遊戲。"
       echo "· 本工具在 Roblox 大約 15 分鐘（可在設定裡改）沒收到操作時，"
-      echo "  直接幫 Roblox 輕按 ← →：視角輕輕動一下又轉回來，"
+      echo "  直接幫 Roblox 轉動視角（轉向一邊再轉回來），或輕按幾下 ← →。"
       echo "  角色不會走動，所以會待在原地。"
-      echo "· 模擬真人操作：每次的等待時間、按鍵次數和按住長度都隨機，"
+      echo "· 動作方式（設定裡）：只轉視角、只輕按，或按比例混合，預設轉視角 80%。"
+      echo "· 模擬真人操作：等待時間、視角轉多遠多快、按鍵次數和長度每次都隨機，"
       echo "  更像真人，但始終遠低於 20 分鐘。"
       echo "· 按鍵直接傳給 Roblox 程式：不切換視窗、不切換桌面，"
       echo "  你在其他程式打字、看影片都不受影響。"
@@ -946,7 +1021,7 @@ help_zh_hant() {
       echo "· ${RED}●${C0} 紅色   斷線了或沒有權限，需要你處理。"
       echo "· 閒置     Roblox 多久沒收到操作了，進度條滿了就自動按一下。"
       echo "· 下次按鍵 距離下一次自動按鍵還有多久；模擬模式下每次略有不同。"
-      echo "· 已按鍵   總共幫你按了幾次。"
+      echo "· 已按鍵   總共幫你操作了幾次（括號裡是轉視角和輕按各幾次）。"
       echo "· 已執行   這個視窗連續執行了多久，以及你的最長紀錄。"
       echo ""
       echo "${BOLD}快速鍵${C0}"
@@ -959,6 +1034,8 @@ help_zh_hant() {
       echo "· 顯示沒有權限？系統設定 > 隱私權與安全性 > 輔助使用 > 開啟「終端機」。"
       echo "· 斷線了怎麼辦？看「遊戲」一欄的原因，重新進入遊戲就好，"
       echo "  本工具會自動繼續。開啟「斷線提醒」後會跳出通知。"
+      echo "· 為什麼不用滑鼠轉視角？Roblox 在背景時不接收滑鼠操作，"
+      echo "  所以轉視角用的是 Roblox 內建的視角鍵 ← →。"
       echo "· Roblox 能縮到最小嗎？沒測試過，建議改放到另一個桌面。"
       echo "· 會被停權嗎？只是模擬按鍵，但有些遊戲規定不能掛機，風險自負。"
       echo "· 結束後會留下什麼？不會留下背景程式，電腦恢復正常睡眠。"
@@ -977,10 +1054,11 @@ help_es() {
       echo "${BOLD}Qué hace${C0}"
       echo "· Roblox te expulsa tras 20 minutos sin usar el teclado ni el ratón."
       echo "· Cuando Roblox lleva unos 15 minutos sin actividad (ver Ajustes),"
-      echo "  pulsa ← → en Roblox: la cámara gira un poco y vuelve. Tu"
-      echo "  personaje no camina, así que se queda donde está."
-      echo "· Modo humano: la espera, el número de toques y cuánto se mantiene"
-      echo "  cada uno cambian cada vez, siempre muy por debajo de 20 minutos."
+      echo "  gira la cámara de Roblox hacia un lado y la devuelve, o pulsa ← →"
+      echo "  unas veces. Tu personaje no camina, así que se queda donde está."
+      echo "· Movimiento (Ajustes): girar la cámara, toques o una mezcla (80% giros)."
+      echo "· Modo humano: la espera, cuánto y qué tan rápido gira la cámara y los"
+      echo "  toques cambian cada vez, siempre muy por debajo de 20 minutos."
       echo "· Las teclas van directo a Roblox: sin cambiar de ventana ni de"
       echo "  escritorio. Puedes escribir o ver videos en otras apps."
       echo "· Mientras juegas, no interviene."
@@ -1005,7 +1083,7 @@ help_es() {
       echo "· ${RED}●${C0} Rojo         Desconectado o sin permiso: te necesita."
       echo "· Inactivo       Tiempo sin actividad en Roblox. Barra llena = pulsación."
       echo "· Próxima tecla  Tiempo hasta la próxima pulsación (varía un poco)."
-      echo "· Pulsaciones    Cuántas veces pulsó por ti."
+      echo "· Pulsaciones    Cuántas veces actuó por ti: giros de cámara · toques."
       echo "· Tiempo activo  Cuánto lleva abierta esta ventana, y tu récord."
       echo ""
       echo "${BOLD}Teclas${C0}"
@@ -1019,6 +1097,8 @@ help_es() {
       echo "  Accesibilidad > activa Terminal."
       echo "· ¿Desconectado? La línea Juego dice por qué. Vuelve a entrar y la"
       echo "  herramienta sigue sola. Activa los avisos para recibir una alerta."
+      echo "· ¿Por qué no el ratón? Roblox ignora el ratón en segundo plano, así"
+      echo "  que los giros usan las teclas de cámara de Roblox ← →."
       echo "· ¿Se puede minimizar Roblox? No está probado. Usa otro escritorio."
       echo "· ¿Me pueden banear? Solo simula teclas, pero algunos juegos prohíben"
       echo "  herramientas AFK. Úsala bajo tu responsabilidad."
@@ -1038,10 +1118,11 @@ help_pt() {
       echo "${BOLD}O que faz${C0}"
       echo "· O Roblox te expulsa depois de 20 minutos sem teclado nem mouse."
       echo "· Quando o Roblox fica uns 15 minutos sem atividade (veja Ajustes),"
-      echo "  a ferramenta aperta ← → no Roblox: a câmera mexe um pouco e"
-      echo "  volta. Seu personagem não anda, então fica no mesmo lugar."
-      echo "· Modo humano: a espera, o número de toques e quanto tempo cada um"
-      echo "  é segurado mudam toda vez, sempre bem abaixo de 20 minutos."
+      echo "  a ferramenta gira a câmera do Roblox para um lado e volta, ou aperta"
+      echo "  ← → algumas vezes. Seu personagem não anda, então fica no lugar."
+      echo "· Movimento (Ajustes): girar a câmera, toques ou uma mistura (80% giros)."
+      echo "· Modo humano: a espera, quanto e quão rápido a câmera gira e os"
+      echo "  toques mudam toda vez, sempre bem abaixo de 20 minutos."
       echo "· As teclas vão direto para o Roblox: sem trocar de janela nem de"
       echo "  mesa. Dá para digitar ou ver vídeos em outros apps."
       echo "· Enquanto você joga, ela não interfere."
@@ -1066,7 +1147,7 @@ help_pt() {
       echo "· ${RED}●${C0} Vermelho      Desconectado ou sem permissão: precisa de você."
       echo "· Inativo         Tempo sem atividade no Roblox. Barra cheia = toque."
       echo "· Próxima tecla   Tempo até o próximo toque (varia um pouco)."
-      echo "· Toques          Quantas vezes ela apertou por você."
+      echo "· Toques          Quantas vezes ela agiu por você: giros de câmera · toques."
       echo "· Em execução     Há quanto tempo esta janela está aberta, e seu recorde."
       echo ""
       echo "${BOLD}Teclas${C0}"
@@ -1080,6 +1161,8 @@ help_pt() {
       echo "  Acessibilidade > ative o Terminal."
       echo "· Desconectou? A linha Jogo mostra o motivo. Entre de novo e a"
       echo "  ferramenta continua sozinha. Ative os alertas para ser avisado."
+      echo "· Por que não o mouse? O Roblox ignora o mouse em segundo plano, então"
+      echo "  os giros usam as teclas de câmera do próprio Roblox ← →."
       echo "· Dá para minimizar o Roblox? Não testado. Use outra mesa."
       echo "· Posso ser banido? Só simula teclas, mas alguns jogos proíbem"
       echo "  ferramentas AFK. Use por sua conta e risco."
@@ -1099,10 +1182,11 @@ help_fr() {
       echo "${BOLD}À quoi ça sert${C0}"
       echo "· Roblox vous expulse après 20 minutes sans clavier ni souris."
       echo "· Quand Roblox n'a reçu aucune action depuis environ 15 minutes"
-      echo "  (voir Réglages), l'outil appuie sur ← → pour Roblox : la caméra"
-      echo "  bouge un peu puis revient. Votre personnage ne marche pas."
-      echo "· Mode humain : l'attente, le nombre d'appuis et leur durée changent"
-      echo "  à chaque fois, toujours bien en dessous de 20 minutes."
+      echo "  (voir Réglages), l'outil tourne la caméra de Roblox d'un côté puis"
+      echo "  la ramène, ou appuie sur ← →. Votre personnage ne marche pas."
+      echo "· Mouvement (Réglages) : caméra, appuis ou un mélange (80 % caméra)."
+      echo "· Mode humain : l'attente, l'angle et la vitesse de la caméra et les"
+      echo "  appuis changent à chaque fois, toujours bien sous les 20 minutes."
       echo "· Les touches vont directement à Roblox : pas de changement de"
       echo "  fenêtre ni de bureau. Vous pouvez écrire ou regarder des vidéos."
       echo "· Pendant que vous jouez, il ne fait rien."
@@ -1127,7 +1211,7 @@ help_fr() {
       echo "· ${RED}●${C0} Rouge         Déconnecté ou sans autorisation : il faut agir."
       echo "· Inactif         Depuis quand Roblox n'a rien reçu. Barre pleine = appui."
       echo "· Prochain appui  Temps avant le prochain appui (varie un peu)."
-      echo "· Appuis          Combien de fois il a appuyé pour vous."
+      echo "· Appuis          Combien de fois il a agi pour vous : caméra · appuis."
       echo "· En marche       Depuis quand cette fenêtre tourne, et votre record."
       echo ""
       echo "${BOLD}Touches${C0}"
@@ -1141,6 +1225,8 @@ help_fr() {
       echo "  sécurité > Accessibilité > activez Terminal."
       echo "· Déconnecté ? La ligne Jeu indique pourquoi. Rejoignez le jeu,"
       echo "  l'outil reprend tout seul. Activez les alertes pour être prévenu."
+      echo "· Pourquoi pas la souris ? Roblox ignore la souris en arrière-plan,"
+      echo "  donc la caméra tourne avec ses propres touches ← →."
       echo "· Peut-on réduire Roblox ? Pas testé. Utilisez plutôt un autre bureau."
       echo "· Risque de ban ? Il simule seulement des touches, mais certains jeux"
       echo "  interdisent les outils AFK. À vos risques."
@@ -1160,10 +1246,11 @@ help_de() {
       echo "${BOLD}Was es macht${C0}"
       echo "· Roblox kickt dich nach 20 Minuten ohne Tastatur- oder Mauseingabe."
       echo "· Wenn Roblox etwa 15 Minuten (siehe Einstellungen) keine Eingabe"
-      echo "  bekommen hat, tippt das Tool ← → für Roblox: Die Kamera dreht sich"
-      echo "  kurz und wieder zurück. Deine Figur läuft nicht los."
-      echo "· Menschlicher Modus: Wartezeit, Anzahl und Länge der Tastendrücke"
-      echo "  ändern sich jedes Mal, immer deutlich unter 20 Minuten."
+      echo "  bekommen hat, dreht das Tool die Roblox-Kamera zur Seite und zurück"
+      echo "  oder tippt ← →. Deine Figur läuft nicht los."
+      echo "· Bewegung (Einstellungen): Kamera, Tippen oder gemischt (80 % Kamera)."
+      echo "· Menschlicher Modus: Wartezeit, Weite und Tempo der Drehung und das"
+      echo "  Tippen ändern sich jedes Mal, immer deutlich unter 20 Minuten."
       echo "· Die Tasten gehen direkt an Roblox: kein Fenster- oder Schreib-"
       echo "  tischwechsel. Tippen oder Videos in anderen Apps stört nichts."
       echo "· Während du spielst, hält es sich raus."
@@ -1188,7 +1275,7 @@ help_de() {
       echo "· ${RED}●${C0} Rot          Getrennt oder keine Berechtigung: du bist gefragt."
       echo "· Inaktiv        Wie lange Roblox keine Eingabe hatte. Voll = Tastendruck."
       echo "· Nächste Taste  Zeit bis zum nächsten Druck (schwankt etwas)."
-      echo "· Tastendrücke   Wie oft es für dich gedrückt hat."
+      echo "· Tastendrücke   Wie oft es für dich aktiv wurde: Kamera · Tippen."
       echo "· Laufzeit       Wie lange dieses Fenster läuft, und dein Rekord."
       echo ""
       echo "${BOLD}Tasten${C0}"
@@ -1202,6 +1289,8 @@ help_de() {
       echo "  Sicherheit > Bedienungshilfen > Terminal einschalten."
       echo "· Getrennt? Die Zeile „Spiel“ zeigt den Grund. Tritt wieder bei, das"
       echo "  Tool macht von selbst weiter. Mit Hinweisen bekommst du eine Meldung."
+      echo "· Warum nicht die Maus? Roblox ignoriert die Maus im Hintergrund,"
+      echo "  daher nutzt die Drehung Roblox' eigene Kameratasten ← →."
       echo "· Darf Roblox minimiert sein? Nicht getestet. Nimm lieber einen"
       echo "  anderen Schreibtisch."
       echo "· Kann ich gebannt werden? Es simuliert nur Tasten, aber manche Spiele"
@@ -1222,10 +1311,11 @@ help_ru() {
       echo "${BOLD}Что делает${C0}"
       echo "· Roblox выгоняет из игры после 20 минут без клавиатуры и мыши."
       echo "· Если Roblox около 15 минут (см. Настройки) не получал действий,"
-      echo "  программа нажимает ← → в Roblox: камера чуть поворачивается и"
-      echo "  возвращается. Персонаж не идёт, а остаётся на месте."
-      echo "· Режим «как человек»: пауза, число нажатий и их длина каждый раз"
-      echo "  разные, но всегда намного меньше 20 минут."
+      echo "  программа поворачивает камеру Roblox в сторону и обратно или"
+      echo "  нажимает ← →. Персонаж не идёт, а остаётся на месте."
+      echo "· Действие (Настройки): камера, нажатия или смесь (80% — камера)."
+      echo "· Режим «как человек»: пауза, угол и скорость поворота и нажатия"
+      echo "  каждый раз разные, но всегда намного меньше 20 минут."
       echo "· Нажатия идут прямо в Roblox: окна и рабочие столы не"
       echo "  переключаются. Можно печатать или смотреть видео в других программах."
       echo "· Пока вы играете, она не вмешивается."
@@ -1250,7 +1340,7 @@ help_ru() {
       echo "· ${RED}●${C0} Красный      Отключено или нет разрешения — нужны вы."
       echo "· Простой        Сколько Roblox без действий. Полная полоса = нажатие."
       echo "· След. нажатие  Время до следующего нажатия (немного меняется)."
-      echo "· Нажатий        Сколько раз программа нажала за вас."
+      echo "· Нажатий        Сколько раз программа сработала: камера · нажатия."
       echo "· Работает       Сколько уже работает это окно, и ваш рекорд."
       echo ""
       echo "${BOLD}Клавиши${C0}"
@@ -1264,6 +1354,8 @@ help_ru() {
       echo "  безопасность > Универсальный доступ > включите Терминал."
       echo "· Отключило? Строка «Игра» покажет причину. Зайдите снова — программа"
       echo "  продолжит сама. Включите уведомления, чтобы узнать сразу."
+      echo "· Почему не мышь? В фоне Roblox не принимает мышь, поэтому камера"
+      echo "  поворачивается его собственными клавишами ← →."
       echo "· Можно свернуть Roblox? Не проверялось. Лучше другой рабочий стол."
       echo "· Могут забанить? Это лишь нажатия клавиш, но некоторые игры"
       echo "  запрещают AFK-программы. На ваш страх и риск."
@@ -1283,10 +1375,11 @@ help_ja() {
       echo "${BOLD}できること${C0}"
       echo "· Roblox はキーボードやマウスの操作が 20 分ないとキックします。"
       echo "· Roblox が約 15 分（設定で変更可）操作されていないと、"
-      echo "  このツールが Roblox に ← → を送ります。視点が少し動いて戻るだけで、"
+      echo "  このツールが Roblox の視点を横に回して戻すか、← → を軽く押します。"
       echo "  キャラクターは歩かず、その場にとどまります。"
-      echo "· 人間らしい操作：待ち時間、押す回数、押す長さが毎回変わります。"
-      echo "  それでも必ず 20 分より十分短い間隔です。"
+      echo "· 動作（設定）：視点を回す、キーを押す、または混ぜる（標準は視点 80%）。"
+      echo "· 人間らしい操作：待ち時間、視点を回す角度と速さ、キーの押し方が"
+      echo "  毎回変わります。それでも必ず 20 分より十分短い間隔です。"
       echo "· キーは Roblox に直接届きます。ウインドウやデスクトップは"
       echo "  切り替わらず、ほかのアプリでの入力や動画の邪魔をしません。"
       echo "· プレイ中は何もしません。"
@@ -1311,7 +1404,7 @@ help_ja() {
       echo "· ${RED}●${C0} 赤         切断または許可なし。対応が必要です。"
       echo "· 放置時間     Roblox が操作されていない時間。バーが満タンでキー送信。"
       echo "· 次のキー     次の自動送信までの時間（毎回少し変わります）。"
-      echo "· キー送信     代わりにキーを送った回数。"
+      echo "· キー送信     代わりに操作した回数（視点 · キーの内訳つき）。"
       echo "· 実行時間     このウインドウが動いている時間と最長記録。"
       echo ""
       echo "${BOLD}キー${C0}"
@@ -1325,6 +1418,8 @@ help_ja() {
       echo "  アクセシビリティ > ターミナルをオン。"
       echo "· 切断された？「ゲーム」欄に理由が出ます。入り直せば自動で続きます。"
       echo "  通知をオンにすると知らせてくれます。"
+      echo "· なぜマウスを使わない？ 背面の Roblox はマウス操作を受け付けないため、"
+      echo "  視点は Roblox の視点キー ← → で回します。"
       echo "· Roblox を最小化してもいい？ 未検証です。別のデスクトップを使ってください。"
       echo "· BAN されない？ キー入力をまねるだけですが、放置ツールを禁止する"
       echo "  ゲームもあります。自己責任で使ってください。"
@@ -1344,10 +1439,11 @@ help_ko() {
       echo "${BOLD}하는 일${C0}"
       echo "· Roblox는 키보드나 마우스 입력이 20분 동안 없으면 강퇴합니다."
       echo "· Roblox에 약 15분(설정에서 변경) 동안 입력이 없으면 이 도구가"
-      echo "  Roblox에 ← → 를 보냅니다. 시점이 살짝 움직였다 돌아올 뿐,"
+      echo "  Roblox 시점을 옆으로 돌렸다 되돌리거나 ← → 를 몇 번 누릅니다."
       echo "  캐릭터는 걷지 않고 제자리에 있습니다."
-      echo "· 사람처럼 입력: 기다리는 시간, 누르는 횟수와 길이가 매번 달라집니다."
-      echo "  그래도 항상 20분보다 충분히 짧습니다."
+      echo "· 동작 방식(설정): 시점 회전, 키 입력, 또는 섞어서(기본 시점 80%)."
+      echo "· 사람처럼 입력: 기다리는 시간, 시점을 돌리는 각도와 속도, 키 입력이"
+      echo "  매번 달라집니다. 그래도 항상 20분보다 충분히 짧습니다."
       echo "· 키는 Roblox에 바로 전달됩니다. 창이나 데스크탑을 바꾸지 않아서"
       echo "  다른 앱에서 타이핑하거나 영상을 봐도 괜찮습니다."
       echo "· 플레이 중에는 끼어들지 않습니다."
@@ -1372,7 +1468,7 @@ help_ko() {
       echo "· ${RED}●${C0} 빨강       연결 끊김 또는 권한 없음 — 확인이 필요합니다."
       echo "· 대기 시간    Roblox에 입력이 없었던 시간. 막대가 차면 입력."
       echo "· 다음 입력    다음 자동 입력까지 남은 시간(매번 조금씩 다름)."
-      echo "· 입력 횟수    대신 키를 누른 횟수."
+      echo "· 입력 횟수    대신 동작한 횟수(시점 회전 · 키 입력 내역 포함)."
       echo "· 실행 시간    이 창이 실행된 시간과 최장 기록."
       echo ""
       echo "${BOLD}키${C0}"
@@ -1386,6 +1482,8 @@ help_ko() {
       echo "  손쉬운 사용 > 터미널을 켜세요."
       echo "· 연결이 끊겼나요? '게임' 줄에 원인이 나옵니다. 다시 들어가면"
       echo "  알아서 계속합니다. 알림을 켜면 바로 알려 줍니다."
+      echo "· 왜 마우스를 안 쓰나요? 뒤에 있는 Roblox는 마우스 입력을 받지 않아서"
+      echo "  Roblox의 시점 키 ← → 로 시점을 돌립니다."
       echo "· Roblox를 최소화해도 되나요? 테스트하지 않았습니다. 다른 데스크탑을 쓰세요."
       echo "· 정지당할 수 있나요? 키 입력만 흉내 내지만, 잠수 도구를 금지하는"
       echo "  게임도 있습니다. 사용 책임은 본인에게 있습니다."
@@ -1405,10 +1503,11 @@ help_id() {
       echo "${BOLD}Fungsinya${C0}"
       echo "· Roblox mengeluarkanmu setelah 20 menit tanpa input keyboard/mouse."
       echo "· Kalau Roblox sekitar 15 menit (lihat Pengaturan) tidak dapat input,"
-      echo "  alat ini menekan ← → untuk Roblox: kamera bergerak sedikit lalu"
-      echo "  kembali. Karaktermu tidak berjalan, jadi tetap di tempat."
-      echo "· Mode manusia: waktu tunggu, jumlah tekan, dan lama tekan berubah"
-      echo "  setiap kali, tapi selalu jauh di bawah 20 menit."
+      echo "  alat ini memutar kamera Roblox ke samping lalu kembali, atau menekan"
+      echo "  ← → beberapa kali. Karaktermu tidak berjalan, jadi tetap di tempat."
+      echo "· Gerakan (Pengaturan): putar kamera, tekan, atau campuran (80% kamera)."
+      echo "· Mode manusia: waktu tunggu, jauh dan cepatnya putaran kamera, dan"
+      echo "  tekanan berubah setiap kali, tapi selalu jauh di bawah 20 menit."
       echo "· Tombol dikirim langsung ke Roblox: tanpa pindah jendela atau"
       echo "  desktop. Mengetik atau nonton video di aplikasi lain tetap aman."
       echo "· Saat kamu bermain, alat ini tidak ikut campur."
@@ -1433,7 +1532,7 @@ help_id() {
       echo "· ${RED}●${C0} Merah        Terputus atau tidak ada izin — perlu kamu cek."
       echo "· Diam           Berapa lama Roblox tanpa input. Bar penuh = tekan."
       echo "· Tekan berikut  Waktu sampai tekan otomatis berikutnya (sedikit acak)."
-      echo "· Jumlah tekan   Berapa kali alat ini menekan untukmu."
+      echo "· Jumlah tekan   Berapa kali alat ini bertindak: putar kamera · tekan."
       echo "· Sudah jalan    Berapa lama jendela ini berjalan, dan rekormu."
       echo ""
       echo "${BOLD}Tombol${C0}"
@@ -1447,6 +1546,8 @@ help_id() {
       echo "  Aksesibilitas > nyalakan Terminal."
       echo "· Terputus? Baris Game menunjukkan alasannya. Masuk lagi, alat ini"
       echo "  lanjut sendiri. Nyalakan notifikasi supaya diberi tahu."
+      echo "· Kenapa tidak pakai mouse? Roblox mengabaikan mouse di latar belakang,"
+      echo "  jadi kamera diputar dengan tombol kamera Roblox sendiri ← →."
       echo "· Roblox boleh diperkecil? Belum dites. Pakai desktop lain saja."
       echo "· Bisa kena ban? Ini hanya meniru tombol, tapi ada game yang melarang"
       echo "  alat AFK. Risiko ditanggung sendiri."
@@ -1679,6 +1780,108 @@ plan_gesture() {  # sets PLAN (what send_keys sends), GESTURE (for the log) and 
 }
 
 # ----------------------------------------------------------------------------
+#  Camera turns
+#  Roblox ignores mouse input while it is in the background, so the camera is
+#  turned with Roblox's own camera keys ← →, the way a person looks around: to
+#  one side, a short look, and back. Each turn is cut into short pulses whose
+#  lengths rise and fall, so the camera speeds up and slows down. How far, how
+#  fast, the speed curve, the pause, the number of looks and the occasional
+#  overshoot change every time. The way back is timed so the camera ends up
+#  where it started (DRIFT, as for taps).
+# ----------------------------------------------------------------------------
+KIND=tap; MIX_ACC=0; SW=0; SHAPE=inout
+
+choose_kind() {  # sets KIND: cam (camera turn) or tap (quick ← → taps)
+  if [ -n "$NUDGE_KEYS" ] || [ "$CAM_PCT" -le 0 ]; then KIND=tap; return; fi
+  if [ "$CAM_PCT" -ge 100 ]; then KIND=cam; return; fi
+  if [ "$HUMANIZE" = 1 ]; then
+    rand 1 100; if [ "$R" -le "$CAM_PCT" ]; then KIND=cam; else KIND=tap; fi
+  else                                                       # fixed mode: an even, exact pattern
+    MIX_ACC=$(( MIX_ACC + CAM_PCT ))
+    if [ "$MIX_ACC" -ge 100 ]; then MIX_ACC=$(( MIX_ACC - 100 )); KIND=cam; else KIND=tap; fi
+  fi
+}
+
+pick_shape() {  # SHAPE: how the speed changes during one turn
+  rand 1 10
+  case $R in 1|2|3|4|5) SHAPE=inout ;; 6|7) SHAPE=in ;; 8|9) SHAPE=out ;; *) SHAPE=even ;; esac
+}
+
+sweep_pulses() {  # <key> <ms of turning> <pause after ms>: adds one turn to PLAN, sets SW, moves DRIFT
+  local key=$1 total=$2 after=$3 n i w sum=0 maxw=0 h g
+  local -a ws
+  n=$(( total / 65 )); rand -1 1; n=$(( n + R ))
+  [ "$n" -lt 2 ] && n=2; [ "$n" -gt 7 ] && n=7
+  for (( i = 0; i < n; i++ )); do
+    case "$SHAPE" in
+      in)   w=$(( i + 1 )) ;;                                 # speeds up
+      out)  w=$(( n - i )) ;;                                 # slows down
+      even) w=2 ;;                                            # steady
+      *)    w=$(( i + 1 )); [ $(( n - i )) -lt "$w" ] && w=$(( n - i )) ;;   # speeds up, then slows down
+    esac
+    rand 80 125; w=$(( w * R ))                               # ±20% wobble
+    ws[i]=$w; sum=$(( sum + w )); [ "$w" -gt "$maxw" ] && maxw=$w
+  done
+  SW=0
+  for (( i = 0; i < n; i++ )); do
+    h=$(( total * ws[i] / sum )); [ "$h" -lt 30 ] && h=30
+    if [ "$i" -lt $(( n - 1 )) ]; then
+      rand 12 30; g=$(( R + (maxw - ws[i]) * 24 / maxw ))    # shorter gaps where it's fastest
+    else
+      g=$after
+    fi
+    PLAN+=" k:$key:$h:$g"; SW=$(( SW + h ))
+  done
+  if [ "$key" = 124 ]; then DRIFT=$(( DRIFT + SW )); else DRIFT=$(( DRIFT - SW )); fi
+}
+
+plan_sweep() {  # sets PLAN, GESTURE and PRE_MS for one camera move (1 or 2 looks)
+  local looks l first back t1 t2 want pause next over mid corr r a1 a2
+  PLAN=""; GESTURE=""; PRE_MS=0
+  if [ "$HUMANIZE" != 1 ]; then                               # fixed: the same turn every time
+    PLAN="k:124:60:25 k:124:60:25 k:124:60:25 k:124:60:25 k:124:60:600"
+    PLAN+=" k:123:60:25 k:123:60:25 k:123:60:25 k:123:60:25 k:123:60:0"
+    GESTURE="→←"; return
+  fi
+  rand 0 950; PRE_MS=$R; PLAN="w:$PRE_MS"                    # start up to 0.95 s later
+  rand 1 100; if [ "$R" -le 70 ]; then looks=1; else looks=2; fi
+  for (( l = 1; l <= looks; l++ )); do
+    rand 0 1; if [ "$R" = 0 ]; then first=124; back=123; else first=123; back=124; fi
+    r=$(( (RANDOM + RANDOM) / 2 )); t1=$(( 120 + 360 * r / 32767 ))   # how far: 120-480 ms of turning
+    rand 250 900; pause=$R                                    # a short look before turning back
+    pick_shape; sweep_pulses "$first" "$t1" "$pause"; t1=$SW
+    rand 0 20; want=$(( R - 10 ))                             # tiny leftover turn, ±10 ms
+    if [ "$back" = 123 ]; then t2=$(( DRIFT - want )); else t2=$(( want - DRIFT )); fi
+    [ "$t2" -lt $(( t1 * 2 / 3 )) ] && t2=$(( t1 * 2 / 3 ))
+    [ "$t2" -gt $(( t1 * 3 / 2 )) ] && t2=$(( t1 * 3 / 2 ))
+    [ "$t2" -lt 60 ] && t2=60
+    if [ "$l" -lt "$looks" ]; then rand 300 700; next=$R; else next=0; fi
+    key_label "$first"; a1=$KL; key_label "$back"; a2=$KL
+    rand 1 100
+    if [ "$R" -le 25 ]; then                                  # a bit too far, then corrected
+      rand 40 100; over=$R; rand 120 250; mid=$R
+      pick_shape; sweep_pulses "$back" $(( t2 + over )) "$mid"
+      rand -10 10; corr=$(( over + R )); [ "$corr" -lt 30 ] && corr=30
+      PLAN+=" k:$first:$corr:$next"
+      if [ "$first" = 124 ]; then DRIFT=$(( DRIFT + corr )); else DRIFT=$(( DRIFT - corr )); fi
+      GESTURE+="$a1$a2$a1 "
+    else
+      pick_shape; sweep_pulses "$back" "$t2" "$next"
+      GESTURE+="$a1$a2 "
+    fi
+  done
+  GESTURE=${GESTURE% }
+}
+
+mix_label() {  # the Motion setting as text
+  case "$CAM_PCT" in
+    100) printf '%s' "$S_MIX_CAM" ;;
+    0)   printf '%s' "$S_MIX_TAP" ;;
+    *)   printf "$S_MIX_FMT" "$CAM_PCT" $(( 100 - CAM_PCT )) ;;
+  esac
+}
+
+# ----------------------------------------------------------------------------
 #  Keep-awake (caffeinate stops by itself when this script ends)
 # ----------------------------------------------------------------------------
 CAF_PID=""
@@ -1838,8 +2041,8 @@ add_log() {  # add_log <color> <text>
 # ----------------------------------------------------------------------------
 #  State
 # ----------------------------------------------------------------------------
-PAUSED=0; PERM_OK=1; NUDGES=0; LAST_NUDGE=""; NOW=$(date +%s)
-APP_STATE=none; QUIET=0; roblox_last=$(date +%s); front_since=0
+PAUSED=0; PERM_OK=1; NUDGES=0; N_CAM=0; N_TAP=0; LAST_NUDGE=""; SENDING=""; NOW=$(date +%s)
+APP_STATE=none; QUIET=0; roblox_last=$(date +%s); front_since=0; CHECKED=0; EARLY=0
 VIEW=${AFK_VIEW:-main}; HELP_PAGE=1; LANG_CUR=0; LANG_BACK=main
 
 update_roblox() {
@@ -1851,7 +2054,7 @@ update_roblox() {
   else
     [ "$APP_STATE" = none ] && add_log "$GRN" "$S_L_FOUND"
     if roblox_in_front; then
-      APP_STATE=front
+      APP_STATE=front; EARLY=0
       [ "$front_since" = 0 ] && front_since=$now
       idle=$(user_idle); [ -z "$idle" ] && idle=0
       # While Roblox is in front, your keyboard/mouse input goes to Roblox
@@ -1861,8 +2064,12 @@ update_roblox() {
       fi
     else
       APP_STATE=back; front_since=0
+      # At launch there is no way to tell how long a background Roblox has gone without
+      # input (the 20-minute kick may be close), so make the first move in a few seconds.
+      if [ "$CHECKED" = 0 ]; then roblox_last=$(( now - TARGET + 8 )); EARLY=1; fi
     fi
   fi
+  CHECKED=1
   QUIET=$(( now - roblox_last ))
 }
 
@@ -1873,18 +2080,29 @@ can_nudge() {  # is automatic pressing active right now?
 }
 
 do_nudge() {  # do_nudge auto|test
-  local rc quiet=$QUIET drift0=$DRIFT tenths=""
-  plan_gesture
+  local rc quiet=$QUIET drift0=$DRIFT tenths="" msg
+  choose_kind
+  if [ "$KIND" = cam ]; then plan_sweep; else plan_gesture; fi
+  SENDING=$KIND; [ "$VIEW" = main ] && draw              # show "Turning the camera…" while it runs
   send_keys; rc=$?
+  SENDING=""
   case $rc in
     0)
       NUDGES=$(( NUDGES + 1 )); LAST_NUDGE=$(date '+%H:%M:%S')
+      if [ "$KIND" = cam ]; then N_CAM=$(( N_CAM + 1 )); else N_TAP=$(( N_TAP + 1 )); fi
       if [ "$1" = test ]; then
-        add_log "$CYN" "$(printf "$S_L_TEST" "$GESTURE")"
+        if [ "$KIND" = cam ]; then msg=$S_L_TEST_CAM; else msg=$S_L_TEST; fi
+        add_log "$CYN" "$(printf "$msg" "$GESTURE")"
       else
         [ "$HUMANIZE" = 1 ] && [ -z "$NUDGE_KEYS" ] && tenths=$(( PRE_MS / 100 ))
-        add_log "$GRN" "$(printf "$S_L_NUDGE" "$(fmt_dur "$quiet" "$tenths")" "$GESTURE")"
+        if [ "$EARLY" = 1 ]; then
+          add_log "$GRN" "$(printf "$S_L_EARLY" "$GESTURE")"
+        else
+          if [ "$KIND" = cam ]; then msg=$S_L_SWEEP; else msg=$S_L_NUDGE; fi
+          add_log "$GRN" "$(printf "$msg" "$(fmt_dur "$quiet" "$tenths")" "$GESTURE")"
+        fi
       fi
+      EARLY=0
       roblox_last=$(date +%s); new_target
       ;;
     1) DRIFT=$drift0; PERM_OK=0; add_log "$RED" "$S_L_FAIL_PERM" ;;
@@ -1934,7 +2152,9 @@ draw_main() {
     esac
   fi
 
-  if [ "$PERM_OK" != 1 ]; then st="$(dot "$RED") ${RED}${BOLD}$S_ST_NOPERM${C0}"
+  if [ "$SENDING" = cam ]; then st="$(dot "$GRN") ${GRN}${BOLD}$S_ST_CAM${C0}"
+  elif [ "$SENDING" = tap ]; then st="$(dot "$GRN") ${GRN}${BOLD}$S_ST_TAP${C0}"
+  elif [ "$PERM_OK" != 1 ]; then st="$(dot "$RED") ${RED}${BOLD}$S_ST_NOPERM${C0}"
   elif [ "$PAUSED" = 1 ]; then st="$(dot "$YEL") ${YEL}${BOLD}$S_ST_PAUSED${C0}"
   elif [ "$APP_STATE" = none ]; then st="$(dot "$YEL") ${YEL}${BOLD}$S_ST_WAIT${C0}"
   elif [ "$GAME_STATE" = disconnected ]; then st="$(dot "$RED") ${RED}${BOLD}$S_ST_DISC${C0}"
@@ -1950,7 +2170,8 @@ draw_main() {
     next="${GRY}—${C0}"
   fi
 
-  if [ "$NUDGES" -gt 0 ]; then press=$(printf "$S_PRESS_FMT" "$NUDGES" "$LAST_NUDGE")
+  if [ "$NUDGES" -gt 0 ]; then
+    press="$(printf "$S_PRESS_FMT" "$NUDGES" "$LAST_NUDGE")  ${DIM}$(printf "$S_PRESS_KIND" "$N_CAM" "$N_TAP")${C0}"
   else press="${GRY}$S_PRESS_NONE${C0}"; fi
 
   run=$(( NOW - START_TS )); [ "$START_TS" -gt 0 ] || run=0
@@ -2008,10 +2229,11 @@ draw_settings() {
   out ""
   out "   $(chip 1) $S_SET_1 ${BOLD}$(printf "$S_MIN_FMT" "$LIMIT_MIN")${C0}  ${DIM}$S_SET_1_HINT${C0}"
   out "   $(chip 2) $S_SET_2 $(onoff "$HUMANIZE")  ${DIM}$h2${C0}"
-  out "   $(chip 3) $S_SET_3 $(onoff "$KEEP_AWAKE")"
-  out "   $(chip 4) $S_SET_4 $(onoff "$NOTIFY")"
-  out "   $(chip 5) $S_SET_5 $(onoff "$SHOW_NAME")  ${DIM}$S_SET_5_HINT${C0}"
-  out "   $(chip 6) $S_SET_6 ${BOLD}$(lang_display)${C0}  ${DIM}$S_SET_6_HINT${C0}"
+  out "   $(chip 3) $S_SET_MIX ${BOLD}$(mix_label)${C0}  ${DIM}$S_SET_MIX_HINT${C0}"
+  out "   $(chip 4) $S_SET_3 $(onoff "$KEEP_AWAKE")"
+  out "   $(chip 5) $S_SET_4 $(onoff "$NOTIFY")"
+  out "   $(chip 6) $S_SET_5 $(onoff "$SHOW_NAME")  ${DIM}$S_SET_5_HINT${C0}"
+  out "   $(chip 7) $S_SET_6 ${BOLD}$(lang_display)${C0}  ${DIM}$S_SET_6_HINT${C0}"
   out ""
   out "  ${DIM}$S_SET_FILE~/Library/Application Support/Roblox-AntiAFK${C0}"
   out ""
@@ -2089,7 +2311,7 @@ handle_key() {
     main)
       case "$k" in
         p|P)
-          if [ "$PAUSED" = 1 ]; then PAUSED=0; roblox_last=$(date +%s); new_target; add_log "$GRN" "$S_L_RESUME"
+          if [ "$PAUSED" = 1 ]; then PAUSED=0; EARLY=0; roblox_last=$(date +%s); new_target; add_log "$GRN" "$S_L_RESUME"
           else PAUSED=1; add_log "$YEL" "$S_L_PAUSE"; fi
           apply_keep_awake ;;
         t|T) do_nudge test ;;
@@ -2102,10 +2324,17 @@ handle_key() {
         1) case "$LIMIT_MIN" in 5) LIMIT_MIN=10 ;; 10) LIMIT_MIN=15 ;; 15) LIMIT_MIN=18 ;; *) LIMIT_MIN=5 ;; esac
            update_limit; new_target; save_settings ;;
         2) HUMANIZE=$(( 1 - HUMANIZE )); new_target; save_settings ;;
-        3) KEEP_AWAKE=$(( 1 - KEEP_AWAKE )); apply_keep_awake; save_settings ;;
-        4) NOTIFY=$(( 1 - NOTIFY )); save_settings; [ "$NOTIFY" = 1 ] && notify "$S_NOTIFY_ON" ;;
-        5) SHOW_NAME=$(( 1 - SHOW_NAME )); save_settings; maybe_fetch_name ;;
-        6|l|L) open_lang ;;
+        3) case "$CAM_PCT" in                       # 80 → 60 → 50 → 40 → 20 → 0 → 100 → 80
+             100) CAM_PCT=80 ;; 80|90) CAM_PCT=60 ;; 60|70) CAM_PCT=50 ;; 50) CAM_PCT=40 ;;
+             30|40) CAM_PCT=20 ;; 10|20) CAM_PCT=0 ;; *) CAM_PCT=100 ;;
+           esac
+           MIX_ACC=0; save_settings ;;
+        RIGHT) [ "$CAM_PCT" -lt 100 ] && CAM_PCT=$(( CAM_PCT + 10 )); MIX_ACC=0; save_settings ;;
+        LEFT)  [ "$CAM_PCT" -gt 0 ] && CAM_PCT=$(( CAM_PCT - 10 )); MIX_ACC=0; save_settings ;;
+        4) KEEP_AWAKE=$(( 1 - KEEP_AWAKE )); apply_keep_awake; save_settings ;;
+        5) NOTIFY=$(( 1 - NOTIFY )); save_settings; [ "$NOTIFY" = 1 ] && notify "$S_NOTIFY_ON" ;;
+        6) SHOW_NAME=$(( 1 - SHOW_NAME )); save_settings; maybe_fetch_name ;;
+        7|l|L) open_lang ;;
         b|B|s|S|ESC) switch_view main ;;
       esac ;;
     lang)
